@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><base href="/"><title>Rilva AI · local UI preview</title>
+<link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="ai.css"><link rel="stylesheet" href="ai-brand.css"><link rel="stylesheet" href="polish.css"><link rel="stylesheet" href="rilva-ai.css">
+<style>.app-shell{padding:28px;max-width:520px;margin:20px auto}.ai-screen{margin:0;padding:0;min-height:0}.preview-note{font:12px sans-serif;color:#71584a;text-align:center}</style>
+</head><body><p class="preview-note">Local component preview · no account data or live AI connection</p><main class="app-shell"></main>
+<script type="module">
+  const source = await (await fetch('/index.html')).text();
+  const parsed = new DOMParser().parseFromString(source, 'text/html');
+  const screen = parsed.querySelector('#aiScreen');
+  screen.classList.add('active');
+  screen.querySelector('.back').remove();
+  document.querySelector('main').append(screen);
+  await import('/rilva-ai.js');
+</script></body></html>
