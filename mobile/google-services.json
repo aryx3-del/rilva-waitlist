@@ -1,0 +1,17 @@
+{
+  "project_info": {
+    "project_number": "210775323761",
+    "project_id": "rilva-date",
+    "storage_bucket": "rilva-date.firebasestorage.app"
+  },
+  "client": [{
+    "client_info": {
+      "mobilesdk_app_id": "1:210775323761:android:cdbc010a4a26120f8a97d0",
+      "android_client_info": { "package_name": "com.rilva.app" }
+    },
+    "oauth_client": [{ "client_id": "210775323761-19j3crmosk3g9cq3tjt4a538n1u9qph9.apps.googleusercontent.com", "client_type": 3 }],
+    "api_key": [{ "current_key": "AIzaSyCXWiTJyLVK_g9kj5fkuD21VCrivtZodus" }],
+    "services": { "appinvite_service": { "other_platform_oauth_client": [{ "client_id": "210775323761-19j3crmosk3g9cq3tjt4a538n1u9qph9.apps.googleusercontent.com", "client_type": 3 }] } }
+  }],
+  "configuration_version": "1"
+}
