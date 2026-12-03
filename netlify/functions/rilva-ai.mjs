@@ -1,3 +1,6 @@
+import { monitorTraffic } from './lib/traffic-monitor.mjs';
+import { createFirebase } from './rilva-api.mjs';
+import { checkAccount, accountDatabase } from './lib/account-access.mjs';
 import { RILVA_INSTRUCTIONS } from '../../rilva-knowledge.mjs';
 
 export function validateMessages(messages) {
@@ -33,7 +36,7 @@ async function readPayload(request) {
 
 // Burst protection is per instance. Provider/account quotas are the hard free
 // limits. This Map is not a durable daily allowance across multiple instances.
-export function createHandler({ env = process.env, fetchImpl = fetch, now = Date.now } = {}) {
+export function createHandler({ env = process.env, fetchImpl = fetch, now = Date.now, firebaseFactory = createFirebase } = {}) {
   const buckets = new Map();
   function allowed(key) {
     const time = now();
@@ -78,6 +81,17 @@ export function createHandler({ env = process.env, fetchImpl = fetch, now = Date
     if (!user?.localId || !user.emailVerified || user.disabled) return reply({ text: 'Sign in and verify your email to use Rilva AI.' }, 401);
     if (!allowed(user.localId)) return reply({ text: 'You’re sending messages quickly. Please wait a minute.' }, 429, { 'retry-after': '60' });
     try {
+      const { auth, db, Timestamp } = await firebaseFactory(env);
+      const verified = await auth.verifyIdToken(token, true);
+      if (verified.uid !== user.localId) return reply({ text: 'Sign in again to use Rilva AI.' }, 401);
+      await checkAccount(db, user.localId);
+      const guarded = accountDatabase(db, user.localId);
+      await guarded.runTransaction(async tx => {
+        const ref = db.doc(`featureRate/${user.localId}_ai-daily`), row = await tx.get(ref), day = Math.floor(now() / 86400000);
+        const count = row.get('day') === day ? row.get('count') || 0 : 0;
+        if (count >= 40) throw Object.assign(new Error('AI daily allowance reached'), { status: 429 });
+        tx.set(ref, { uid: user.localId, day, count: count + 1, windowStart: Timestamp.fromMillis(now()) });
+      });
       const result = await fetchImpl('https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST', headers: { authorization: `Bearer ${env.GROQ_API_KEY}`, 'content-type': 'application/json' },
         body: JSON.stringify({ model: env.RILVA_AI_MODEL || 'qwen/qwen3.8-27b', messages: [{ role: 'system', content: RILVA_INSTRUCTIONS }, ...messages], temperature: 0.6, max_completion_tokens: 1200, stream: false }),
@@ -89,6 +103,9 @@ export function createHandler({ env = process.env, fetchImpl = fetch, now = Date
       if (typeof text !== 'string' || !text.trim()) return reply({ text: 'No reply came through. Please try again.' }, 502);
       return reply({ text: text.trim(), mode: 'live' });
     } catch (error) {
+      if (error.status === 403) return reply({ text: 'This account is unavailable. Contact Rilva support.' }, 403);
+      if (error.status === 429) return reply({ text: 'Your daily AI allowance is used up. Try tomorrow or use App guide.' }, 429, { 'retry-after': String(Math.ceil((86400000 - now() % 86400000) / 1000)) });
+      if (String(error.code || '').startsWith('auth/')) return reply({ text: 'Sign in again to use Rilva AI.' }, 401);
       // Record only a coarse diagnostic, never headers, credentials or chat text.
       const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError';
       const diagnostic = timedOut ? 'timeout' : /invalid character|invalid header|ByteString/i.test(String(error?.message)) ? 'invalid-header' : error instanceof TypeError ? 'connection-or-configuration' : 'unexpected-response';
@@ -98,4 +115,4 @@ export function createHandler({ env = process.env, fetchImpl = fetch, now = Date
   };
 }
 
-export default createHandler();
+export default monitorTraffic('ai', createHandler());
