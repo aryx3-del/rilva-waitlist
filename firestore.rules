@@ -1,0 +1,122 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function activeAccount() {
+      return request.auth != null && (!exists(/databases/$(database)/documents/accountStates/$(request.auth.uid))
+        || !(get(/databases/$(database)/documents/accountStates/$(request.auth.uid)).data.state in ['suspended', 'deleting', 'deleted']));
+    }
+    match /users/{userId} {
+      allow read: if activeAccount() && request.auth.uid == userId;
+      allow create, update: if activeAccount()
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['displayName', 'email', 'updatedAt'])
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() <= 80
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+
+      match /profile/preferences {
+        allow read: if activeAccount() && request.auth.uid == userId
+          && request.auth.token.email_verified == true;
+        allow create, update: if activeAccount() && request.auth.uid == userId
+          && request.auth.token.email_verified == true
+          && request.resource.data.keys().hasOnly(['intent', 'pace', 'dateIdeas', 'availability', 'updatedAt'])
+          && request.resource.data.keys().hasAll(['intent', 'pace', 'dateIdeas', 'availability', 'updatedAt'])
+          && request.resource.data.intent in ['Meaningful', 'Exploring', 'Meeting people']
+          && request.resource.data.pace in ['Slow & thoughtful', 'A little of both', 'Meet sooner']
+          && request.resource.data.dateIdeas is list && request.resource.data.dateIdeas.size() >= 1
+          && request.resource.data.dateIdeas.size() <= 2
+          && request.resource.data.dateIdeas.hasOnly(['Quiet coffee', 'Tiny adventure', 'Food crawl', 'Arts & culture'])
+          && request.resource.data.availability in ['This week', 'Next week', 'When it feels right']
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if false;
+      }
+
+      match /profile/identity {
+        allow read: if activeAccount() && request.auth.uid == userId
+          && request.auth.token.email_verified == true;
+        allow create, update: if activeAccount() && request.auth.uid == userId
+          && request.auth.token.email_verified == true
+          && request.resource.data.keys().hasOnly(['fullName', 'adultAttested', 'prototypeConsent', 'updatedAt'])
+          && request.resource.data.keys().hasAll(['fullName', 'adultAttested', 'prototypeConsent', 'updatedAt'])
+          && request.resource.data.fullName is string
+          && request.resource.data.fullName.size() >= 2
+          && request.resource.data.fullName.size() <= 100
+          && request.resource.data.adultAttested == true
+          && request.resource.data.prototypeConsent == 'profile-notice-v1'
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if false;
+      }
+
+      // Clear status is returned only by an authenticated callable that verifies
+      // match membership. Clients never read/write this document directly.
+      match /clear/{statusId} {
+        allow read, write: if false;
+      }
+    }
+
+    match /matches/{matchId} {
+      // The API checks active state and both block records transactionally.
+      allow read, write: if false;
+
+      match /messages/{messageId} {
+        allow read, write: if false;
+      }
+    }
+
+    // Member discovery, likes and abuse counters are only accessed by
+    // authenticated Cloud Functions; never expose the searchable member pool.
+    match /datingProfiles/{uid} { allow read, write: if false; }
+    match /profilePromptSignals/{id} { allow read, write: if false; }
+    match /staffRoles/{id} { allow read, write: if false; }
+    match /moderationAudit/{id} { allow read, write: if false; }
+    match /accountStates/{id} { allow read, write: if false; }
+    match /accountDeletions/{id} { allow read, write: if false; }
+    match /memberReports/{reportId} { allow read, write: if false; }
+    match /photoProfiles/{uid} { allow read, write: if false; }
+    match /photoUploads/{uploadId} { allow read, write: if false; }
+    match /photoCleanup/{jobId} { allow read, write: if false; }
+    match /photoHolds/{photoId} { allow read, write: if false; }
+    match /datingLikes/{uid}/{document=**} { allow read, write: if false; }
+    match /featureRate/{rateId} { allow read, write: if false; }
+    match /pushDevices/{deviceId} { allow read, write: if false; }
+    match /notificationEvents/{eventId} { allow read, write: if false; }
+    match /pushReceipts/{receiptId} { allow read, write: if false; }
+    match /users/{uid}/notificationSettings/{settingId} { allow read, write: if false; }
+
+    match /users/{uid}/dateReflections/{reflectionId} { allow read, write: if false; }
+
+    match /clearPrivate/{uid} { allow read, write: if false; }
+    match /clearRaw/{checkId} { allow read, write: if false; }
+    match /clearAudit/{eventId} { allow read, write: if false; }
+    match /clearReviewQueue/{reviewId} { allow read, write: if false; }
+    match /clearChecks/{checkId} { allow read, write: if false; }
+
+    match /clearRequests/{requestId} {
+      allow read: if activeAccount()
+        && (request.auth.uid == resource.data.targetUid
+          || (request.auth.uid == resource.data.requesterUid && resource.data.status != 'declined'));
+      allow create: if activeAccount()
+        && request.resource.data.keys().hasOnly(['requesterUid', 'targetUid', 'matchId', 'status', 'createdAt'])
+        && request.resource.data.requesterUid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.targetUid is string
+        && request.resource.data.matchId is string
+        && request.resource.data.createdAt is timestamp
+        && exists(/databases/$(database)/documents/matches/$(request.resource.data.matchId))
+        && request.auth.uid in get(/databases/$(database)/documents/matches/$(request.resource.data.matchId)).data.memberUids
+        && request.resource.data.targetUid in get(/databases/$(database)/documents/matches/$(request.resource.data.matchId)).data.memberUids;
+      allow update: if activeAccount()
+        && request.auth.uid == resource.data.targetUid
+        && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'respondedAt'])
+        && request.resource.data.status in ['approved', 'declined'];
+      allow delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,12 @@
+node_modules*/
+.env*
+.netlify/
+.expo/
+.verify*/
+dist/
+work/
+outputs/
+*.log
+*.jks
+*.keystore
+*service-account*.json
