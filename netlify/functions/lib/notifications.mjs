@@ -31,8 +31,8 @@ export async function handleNotifications({ action, data, uid, db, rate, now = D
   return { registered: true };
 }
 
-export function queueNotification(tx, db, { eventId, matchId, recipient, kind, now = Date.now }) {
-  tx.create(db.doc(`notificationEvents/${eventId}`), { matchId, recipient, kind, state: 'pending', attempts: 0, createdAt: now(), retryAt: now(), leaseUntil: 0 });
+export function queueNotification(tx, db, { eventId, matchId, recipient, kind, week, now = Date.now }) {
+  tx.create(db.doc(`notificationEvents/${eventId}`), { matchId, recipient, kind, ...(kind === 'soundtrack' ? { week } : {}), state: 'pending', attempts: 0, createdAt: now(), retryAt: now(), leaseUntil: 0 });
 }
 
 async function disableDevice(db, id, uid) {
@@ -55,12 +55,21 @@ export async function deliverNotification({ db, eventId, env = process.env, fetc
     const members = match.get('memberUids') || [];
     if (match.get('state') !== 'active' || !members.includes(event.recipient) || members.length !== 2) { tx.set(eventRef, { state: 'cancelled' }, { merge: true }); return null; }
     const other = members.find(value => value !== event.recipient);
+    const states = await Promise.all(members.map(uid => tx.get(db.doc(`accountStates/${uid}`))));
+    if (states.some(s => ['suspended','deleting','deleted'].includes(s.get('state')))) { tx.set(eventRef, { state: 'cancelled' }, { merge: true }); return null; }
     const [a, b, prefs, devices] = await Promise.all([
       tx.get(db.doc(`users/${event.recipient}/blocks/${other}`)), tx.get(db.doc(`users/${other}/blocks/${event.recipient}`)),
       tx.get(db.doc(`users/${event.recipient}/notificationSettings/preferences`)),
       tx.get(db.collection('pushDevices').where('uid', '==', event.recipient).limit(20)),
     ]);
-    if (a.exists || b.exists || prefs.get(event.kind === 'message' ? 'messages' : 'matches') !== true) { tx.set(eventRef, { state: 'cancelled' }, { merge: true }); return null; }
+    if (event.kind === 'soundtrack') {
+      const week = await tx.get(db.doc(`matches/${event.matchId}/soundtrackWeeks/${event.week}`));
+      if (match.get('soundtrack')?.state !== 'active' || now() >= event.week + 7 * 86400000 ||
+          week.get('skipped')?.includes(event.recipient) || week.get('picks')?.some(p => p.uid === event.recipient)) {
+        tx.set(eventRef, { state: 'cancelled' }, { merge: true }); return null;
+      }
+    }
+    if (a.exists || b.exists || prefs.get(event.kind === 'match' ? 'matches' : 'messages') !== true) { tx.set(eventRef, { state: 'cancelled' }, { merge: true }); return null; }
     const targets = devices.docs.filter(doc => doc.get('enabled') === true && doc.get('expiresAt') > now()).map(doc => ({ id: doc.id, token: doc.get('token') }));
     if (!targets.length) { tx.set(eventRef, { state: 'cancelled' }, { merge: true }); return null; }
     tx.set(eventRef, { leaseUntil: now() + 60000, attempts: event.attempts + 1 }, { merge: true });
@@ -72,7 +81,7 @@ export async function deliverNotification({ db, eventId, env = process.env, fetc
     if (env.EXPO_ACCESS_TOKEN) headers.authorization = `Bearer ${env.EXPO_ACCESS_TOKEN}`;
     const response = await fetchImpl('https://exp.host/--/api/v2/push/send', {
       method: 'POST', headers, signal: AbortSignal.timeout(8000),
-      body: JSON.stringify(claim.targets.map(target => ({ to: target.token, title: 'Rilva', body: claim.kind === 'message' ? 'You have a new message.' : 'You have a new mutual match.', sound: 'default', channelId: 'connections', data: { matchId: claim.matchId, type: claim.kind }, ttl: 3600 }))),
+      body: JSON.stringify(claim.targets.map(target => ({ to: target.token, title: 'Rilva', body: claim.kind === 'soundtrack' ? 'A song is waiting in your shared soundtrack.' : claim.kind === 'message' ? 'You have a new message.' : 'You have a new mutual match.', sound: 'default', channelId: 'connections', data: { matchId: claim.matchId, type: claim.kind }, ttl: 3600 }))),
     });
     if (!response.ok) throw new Error('Push provider unavailable');
     const payload = await response.json();
