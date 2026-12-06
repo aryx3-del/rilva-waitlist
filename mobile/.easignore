@@ -3,3 +3,6 @@ node_modules*/
 .verify-*/
 dist/
 *.log
+# EAS regenerates native projects from the managed app configuration.
+android/
+ios/

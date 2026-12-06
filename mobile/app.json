@@ -12,7 +12,8 @@
     },
     "android": {
       "package": "com.rilva.app",
-      "googleServicesFile": "./google-services.json"
+      "googleServicesFile": "./google-services.json",
+      "permissions": ["android.permission.RECORD_AUDIO"]
     },
     "plugins": [
       "expo-status-bar",
@@ -22,7 +23,7 @@
         {
           "photosPermission": "Choose photos for your Rilva profile.",
           "cameraPermission": false,
-          "microphonePermission": false
+          "microphonePermission": "Allow Rilva to record voice notes you choose to send to a match."
         }
       ],
       [
@@ -35,6 +36,7 @@
         "expo-audio",
         {
           "microphonePermission": "Allow Rilva to record voice notes you choose to send to a match.",
+          "recordAudioAndroid": true,
           "enableBackgroundPlayback": false,
           "enableBackgroundRecording": false
         }
